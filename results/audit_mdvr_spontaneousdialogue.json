@@ -1,0 +1,98 @@
+{
+  "title": "MDVR-KCL, conversation",
+  "date": "2026-12-23",
+  "positive": "PD",
+  "negative": "HC",
+  "feature_kind": "speech",
+  "feature_description": "22 voice features from running speech",
+  "n_permutations": 1000,
+  "n_repeats": 20,
+  "n_unmeasured": 0,
+  "notes": [
+    "No ages were supplied, so the age comparison and the age-matched subset were skipped. A difference in age between the groups can't be ruled out as the explanation for any result here.",
+    "Sex was not supplied, so it could not be checked."
+  ],
+  "subsets": [
+    {
+      "name": "All speakers",
+      "n_recordings": 36,
+      "n_neg": 21,
+      "n_pos": 15,
+      "warnings": [
+        "Small groups: 15 speakers in the smaller group. A few different volunteers could change the answer.",
+        "With 36 speakers, chance alone can move an accuracy by about 16 percentage points either way."
+      ],
+      "models": [
+        {
+          "model": "Voice only",
+          "n_features": 22,
+          "bal_mean": 0.6645,
+          "bal_sd": 0.14903215536699901,
+          "bal_p5": 0.41666666666666663,
+          "bal_p95": 0.87625,
+          "acc_mean": 0.6694642857142857,
+          "acc_sd": 0.14393555016756915,
+          "folds_used": 100,
+          "split_acc": 0.6944444444444444,
+          "split_bal": 0.6904761904761905,
+          "p_acc": 0.04395604395604396,
+          "p_bal": 0.03996003996003996,
+          "null_bal_mean": 0.5018142857142857
+        },
+        {
+          "model": "Recording properties only",
+          "n_features": 5,
+          "bal_mean": 0.6637500000000002,
+          "bal_sd": 0.16949014638680981,
+          "bal_p5": 0.375,
+          "bal_p95": 1.0,
+          "acc_mean": 0.6675,
+          "acc_sd": 0.16404835337454005,
+          "folds_used": 100,
+          "split_acc": 0.6666666666666666,
+          "split_bal": 0.6571428571428571,
+          "p_acc": 0.07692307692307693,
+          "p_bal": 0.07192807192807193,
+          "null_bal_mean": 0.504752380952381
+        },
+        {
+          "model": "Voice + recording",
+          "n_features": 27,
+          "bal_mean": 0.6742500000000001,
+          "bal_sd": 0.14532575955035945,
+          "bal_p5": 0.41666666666666663,
+          "bal_p95": 0.875,
+          "acc_mean": 0.6782142857142857,
+          "acc_sd": 0.14307973729529208,
+          "folds_used": 100,
+          "split_acc": 0.6944444444444444,
+          "split_bal": 0.680952380952381,
+          "p_acc": 0.04695304695304695,
+          "p_bal": 0.04795204795204795,
+          "null_bal_mean": 0.5019714285714286
+        }
+      ],
+      "comparisons": [
+        {
+          "model": "Voice only",
+          "versus": "Recording properties only",
+          "mean_difference": 0.0007499999999999951,
+          "repeats_better": 11,
+          "repeats": 20
+        },
+        {
+          "model": "Voice + recording",
+          "versus": "Recording properties only",
+          "mean_difference": 0.010499999999999999,
+          "repeats_better": 12,
+          "repeats": 20
+        }
+      ],
+      "findings": [
+        "The voice model beats chance (0.66, p = 0.040). That alone doesn't show it is hearing the disease; see the next checks.",
+        "Recording properties alone do not clearly predict the label (0.66, p = 0.072)."
+      ]
+    }
+  ],
+  "verdict": "Unclear: the voice model beats chance, but recording properties alone scored about as well, so this dataset can't show that the voice is what matters."
+}

@@ -38,13 +38,13 @@ def make_model(name: str):
     raise ValueError(name)
 
 
-def grouped_folds(y, groups, repeat: int):
+def grouped_folds(y, groups, repeat: int, n_splits: int = N_SPLITS):
     """Stratified, GROUPED 5-fold split: all recordings of one speaker stay in the same fold.
 
     In this dataset each speaker has one recording, but grouping by sample_id keeps
     the code correct if repeat recordings are ever added.
     """
-    cv = StratifiedGroupKFold(n_splits=N_SPLITS, shuffle=True, random_state=SEED + repeat)
+    cv = StratifiedGroupKFold(n_splits=n_splits, shuffle=True, random_state=SEED + repeat)
     return cv.split(np.zeros(len(y)), y, groups)
 
 

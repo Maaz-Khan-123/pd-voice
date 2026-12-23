@@ -37,6 +37,7 @@ import pandas as pd
 from scipy.stats import mannwhitneyu
 
 from features import FEATURE_COLUMNS
+from step1_extract_features import load_features_with_demographics
 from common import make_model, grouped_folds, N_REPEATS
 
 OUT = Path("results")
@@ -74,7 +75,7 @@ def summarise(v):
 
 
 def main():
-    df = pd.read_csv(OUT / "features.csv")
+    df = load_features_with_demographics()
     df["sex_male"] = (df["sex"] == "M").astype(int)
 
     rows, paired, subset_info = [], [], {}

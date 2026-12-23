@@ -13,6 +13,16 @@ data/
 .vscode/
 .idea/
 
-# Audio: only the app's sample may be tracked
+# Audio: only the computer-generated samples (make_sample.py) may be tracked
 *.wav
 !assets/sample.wav
+!assets/sample_2.wav
+!assets/sample_3.wav
+
+# Local tool settings
+.claude/
+
+# Speaker tables with ages, wherever they are saved
+speakers.csv
+*demographics*
+*Demographics*

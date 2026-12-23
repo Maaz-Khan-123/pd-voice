@@ -1,0 +1,173 @@
+{
+  "description": "Step 6: 18 vs 5 features (research prototype, not a diagnosis)",
+  "full": {
+    "n_features": 18,
+    "accuracy": {
+      "bal_mean": 0.6051388888888889,
+      "bal_sd": 0.10343735430410089,
+      "bal_p5": 0.4375,
+      "bal_p95": 0.7638888888888888,
+      "acc_mean": 0.6055882352941176,
+      "acc_sd": 0.10345601300213332,
+      "p_bal": 0.18181818181818182,
+      "p_acc": 0.19080919080919082
+    },
+    "noise": {
+      "clean": {
+        "accuracy": 0.6029411764705883,
+        "mean_abs_change": 0.0,
+        "pct_flipped": 0.0,
+        "healthy_flagged_pct": 39.51219512195122
+      },
+      "noise_30dB": {
+        "accuracy": 0.5880882352941177,
+        "mean_abs_change": 0.05881228338200283,
+        "pct_flipped": 7.901234567901234,
+        "healthy_flagged_pct": 48.78048780487805
+      },
+      "noise_20dB": {
+        "accuracy": 0.5655882352941177,
+        "mean_abs_change": 0.2000414812694158,
+        "pct_flipped": 30.37037037037037,
+        "healthy_flagged_pct": 73.17073170731707
+      },
+      "noise_10dB": {
+        "accuracy": 0.5061764705882353,
+        "mean_abs_change": 0.34890151724350765,
+        "pct_flipped": 45.67901234567901,
+        "healthy_flagged_pct": 94.14634146341463
+      },
+      "noise_5dB": {
+        "accuracy": 0.49911764705882355,
+        "mean_abs_change": 0.38178028328850905,
+        "pct_flipped": 48.888888888888886,
+        "healthy_flagged_pct": 97.07317073170731
+      },
+      "noise_0dB": {
+        "accuracy": 0.4644117647058824,
+        "mean_abs_change": 0.3723395289225672,
+        "pct_flipped": 50.864197530864196,
+        "healthy_flagged_pct": 93.65853658536587
+      },
+      "mp3_32k": {
+        "accuracy": 0.6004411764705883,
+        "mean_abs_change": 0.011268911787266803,
+        "pct_flipped": 0.7407407407407408,
+        "healthy_flagged_pct": 39.51219512195122
+      },
+      "mp3_16k": {
+        "accuracy": 0.580735294117647,
+        "mean_abs_change": 0.03653205357761463,
+        "pct_flipped": 4.691358024691358,
+        "healthy_flagged_pct": 45.85365853658537
+      },
+      "mp3_8k": {
+        "accuracy": 0.49558823529411766,
+        "mean_abs_change": 0.42657292133620994,
+        "pct_flipped": 45.18518518518518,
+        "healthy_flagged_pct": 6.341463414634147
+      },
+      "resample_4k": {
+        "accuracy": 0.533235294117647,
+        "mean_abs_change": 0.3886740692700077,
+        "pct_flipped": 42.46913580246914,
+        "healthy_flagged_pct": 18.536585365853657
+      }
+    },
+    "within_clip": {
+      "n_speakers": 41,
+      "typical_sd": 0.12631324141693828,
+      "mean_range": 0.18583043665242024,
+      "between_speaker_sd": 0.2543817603429124,
+      "sd_relative_to_between": 0.4965499147685163
+    }
+  },
+  "small": {
+    "n_features": 5,
+    "accuracy": {
+      "bal_mean": 0.5338888888888889,
+      "bal_sd": 0.11881812535796146,
+      "bal_p5": 0.3732638888888889,
+      "bal_p95": 0.7083333333333333,
+      "acc_mean": 0.534375,
+      "acc_sd": 0.11868723869618528,
+      "p_bal": 0.3146853146853147,
+      "p_acc": 0.33166833166833165
+    },
+    "noise": {
+      "clean": {
+        "accuracy": 0.5202941176470588,
+        "mean_abs_change": 0.0,
+        "pct_flipped": 0.0,
+        "healthy_flagged_pct": 44.87804878048781
+      },
+      "noise_30dB": {
+        "accuracy": 0.5248529411764706,
+        "mean_abs_change": 0.018486793093238637,
+        "pct_flipped": 4.938271604938271,
+        "healthy_flagged_pct": 48.78048780487805
+      },
+      "noise_20dB": {
+        "accuracy": 0.555,
+        "mean_abs_change": 0.09641040126652169,
+        "pct_flipped": 24.19753086419753,
+        "healthy_flagged_pct": 65.3658536585366
+      },
+      "noise_10dB": {
+        "accuracy": 0.5086764705882353,
+        "mean_abs_change": 0.23286278690756287,
+        "pct_flipped": 47.160493827160494,
+        "healthy_flagged_pct": 92.6829268292683
+      },
+      "noise_5dB": {
+        "accuracy": 0.4888235294117647,
+        "mean_abs_change": 0.2795046118393665,
+        "pct_flipped": 51.60493827160494,
+        "healthy_flagged_pct": 98.53658536585365
+      },
+      "noise_0dB": {
+        "accuracy": 0.4663235294117647,
+        "mean_abs_change": 0.29001318272116045,
+        "pct_flipped": 52.345679012345684,
+        "healthy_flagged_pct": 96.09756097560975
+      },
+      "mp3_32k": {
+        "accuracy": 0.5202941176470588,
+        "mean_abs_change": 0.00620933867505926,
+        "pct_flipped": 1.9753086419753085,
+        "healthy_flagged_pct": 44.87804878048781
+      },
+      "mp3_16k": {
+        "accuracy": 0.5326470588235295,
+        "mean_abs_change": 0.02662363215335937,
+        "pct_flipped": 5.679012345679013,
+        "healthy_flagged_pct": 49.26829268292683
+      },
+      "mp3_8k": {
+        "accuracy": 0.5152941176470588,
+        "mean_abs_change": 0.03152100226236473,
+        "pct_flipped": 7.4074074074074066,
+        "healthy_flagged_pct": 50.24390243902439
+      },
+      "resample_4k": {
+        "accuracy": 0.5229411764705882,
+        "mean_abs_change": 0.019630104956369864,
+        "pct_flipped": 4.691358024691358,
+        "healthy_flagged_pct": 40.487804878048784
+      }
+    },
+    "within_clip": {
+      "n_speakers": 41,
+      "typical_sd": 0.06807836484782138,
+      "mean_range": 0.09450376082592186,
+      "between_speaker_sd": 0.13858457211250616,
+      "sd_relative_to_between": 0.49124057469076565
+    }
+  },
+  "small_minus_full": {
+    "balanced_accuracy": -0.07125000000000002,
+    "repeats_small_better": 1,
+    "repeats": 20
+  },
+  "repeat_recordings": null
+}

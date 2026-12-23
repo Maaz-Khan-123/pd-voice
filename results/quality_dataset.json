@@ -1,0 +1,36 @@
+{
+  "n": {
+    "healthy": 41,
+    "parkinsons": 40
+  },
+  "fail_any": {
+    "healthy": 20,
+    "parkinsons": 20
+  },
+  "by_check": {
+    "no_voice": {
+      "healthy": 0,
+      "parkinsons": 0
+    },
+    "too_short": {
+      "healthy": 12,
+      "parkinsons": 6
+    },
+    "clipped": {
+      "healthy": 1,
+      "parkinsons": 3
+    },
+    "noisy": {
+      "healthy": 2,
+      "parkinsons": 0
+    },
+    "uneven": {
+      "healthy": 2,
+      "parkinsons": 14
+    },
+    "octave": {
+      "healthy": 7,
+      "parkinsons": 3
+    }
+  }
+}

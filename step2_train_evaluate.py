@@ -31,6 +31,7 @@ from sklearn.inspection import permutation_importance
 from sklearn.utils import resample
 
 from features import FEATURE_COLUMNS, RECORDING_COLUMNS
+from step1_extract_features import load_features_with_demographics
 from common import (make_model, grouped_folds, N_REPEATS, N_SPLITS, SEED, style_axes,
                     stamp_prototype, HC_COLOR, PD_COLOR, TEXT, TEXT_2, plt)
 
@@ -109,7 +110,7 @@ def permutation_p(df, cols, model_name, n_perm):
 
 
 def main():
-    df = pd.read_csv(OUT / "features.csv")
+    df = load_features_with_demographics()
     df["sex_male"] = (df["sex"] == "M").astype(int)
     print(f"Chance level (always guess the larger class): {max(df.label.mean(), 1 - df.label.mean()):.3f}")
 

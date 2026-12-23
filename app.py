@@ -8,11 +8,14 @@ Run:  .venv/bin/streamlit run app.py
 Layout
   Title, subtitle and a thin "Research prototype, not a diagnosis" notice (the same
   line is pinned, muted, to the bottom of the window).
-  Record:                 compact steps, recorder + upload + sample, signal plots.
+  Record:                 one-clip or three-clip mode, quality check, score, signal plots.
   Your voice vs. dataset: score range + every feature against the 81 speakers.
   Noise test:             degradation slider with live before/after.
-  Evaluation:             cross-validated results and the covariate analysis.
-  Advanced (collapsed, bottom of page): model selector.
+  Reliability:            three-clip results, repeat-recording study, 5- vs 18-feature model.
+  Evaluation:             cross-validated results, covariates, and audits of two datasets.
+  Advanced (collapsed, bottom of page): model selector and age demo.
+
+A recording that fails the quality check (quality.py) gets advice and NO score.
 
 Every number shown comes from the same extract_features() used in training
 (features.py) and the same degradations used in the robustness test (audio_tools.py).
@@ -23,7 +26,6 @@ import json
 import os
 from pathlib import Path
 
-import joblib
 import numpy as np
 import pandas as pd
 import parselmouth
@@ -35,9 +37,11 @@ from plotly.subplots import make_subplots
 
 from features import (extract_features, analysis_traces, load_sound, FEATURE_COLUMNS,
                       VOICE_FEATURES, MFCC_FEATURES, TARGET_SR)
-from audio_tools import (convert_to_wav, add_noise, mp3_compress, resample_4k, level_drop_db,
+from audio_tools import (convert_to_wav, add_noise, mp3_compress, resample_4k,
                          memory_tempdir, temp_storage_is_ram)
 from common import make_model, grouped_folds
+from quality import check_quality, PROBLEM_NAMES
+from scoring import score_range, spread, MODEL_LABELS
 
 # ---------------------------------------------------------------------------
 # Look and feel
@@ -55,25 +59,16 @@ PROTOTYPE = "Research prototype, not a diagnosis"
 
 # Permutation-test p-values from step2_train_evaluate.py (results/step2_log.txt).
 # Update these if the analysis is re-run with different data.
-PERM_P_VOICE, PERM_P_RECORDING = 0.19, 0.002
+PERM_P_VOICE = {"logreg": 0.19, "rf": 0.23}
 
 ALLOWED_EXT = {".wav", ".mp3", ".m4a", ".ogg", ".webm", ".flac", ".aac", ".mp4", ".opus"}
-MIN_VOICED_S = 1.0        # below this we refuse to score
-WARN_VOICED_S = 2.0       # below this we score but warn
 MAX_ANALYSE_S = 30.0      # longer recordings are cut to the first 30 s
 SILENCE_PEAK = 0.003      # peak amplitude below ~-50 dBFS = silence
-LEVEL_DROP_WARN_DB = 15   # volume collapse after the first 0.5 s (see level_drop_db)
-# Sample shown automatically before the visitor records anything. No dataset
-# recording is shipped (dataset audio stays out of the repo): add your own recording
-# of a healthy adult saying "ahhh" here. PD_VOICE_SAMPLE overrides the path (testing).
-SAMPLE_FILE = os.environ.get("PD_VOICE_SAMPLE", "assets/sample.wav")
-SAMPLE_LABEL = ("Sample from the research dataset (healthy control). "
-                "Record or upload your own to replace it.")
-# Paste the exact citation and link from the figshare page here; the line under the
-# sample label shows them. (Left empty on purpose until the exact text is supplied.)
-SAMPLE_CITATION = ""
-SAMPLE_CITATION_URL = ""
-HELD_OUT_NOTE = "Held-out score: from models that never saw this speaker."
+# Samples shown before the visitor records anything: computer-generated vowels made by
+# make_sample.py. No dataset audio and nobody's real voice is in this repository.
+SAMPLE_FILES = ["assets/sample.wav", "assets/sample_2.wav", "assets/sample_3.wav"]
+SAMPLE_LABEL = ("Computer-generated “ahhh”, not a person's voice. It only shows how the page "
+                "works. Record or upload your own to replace it.")
 
 FEATURE_LABELS = {
     "f0_mean_hz": ("Mean pitch", "Hz", "How high the voice is."),
@@ -88,7 +83,7 @@ CSS = f"""
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
 
 /* Spacing uses multiples of 8px throughout; cards have a 12px radius. */
-.block-container {{ max-width: 1080px; padding-top: 24px; padding-bottom: 32px; }}
+.block-container {{ max-width: 1080px; padding-top: 24px; padding-bottom: 64px; }}
 [data-testid="stHeader"] {{ background: transparent; }}
 h1, h2, h3, h4 {{ letter-spacing: -0.01em; }}
 h4 {{ font-size: 16px !important; font-weight: 600 !important; margin: 24px 0 8px 0 !important; }}
@@ -96,6 +91,9 @@ h4 {{ font-size: 16px !important; font-weight: 600 !important; margin: 24px 0 8p
 /* Title, subtitle and the thin notice */
 .rp-title {{ font-size: 28px; font-weight: 650; line-height: 1.2; margin: 0; }}
 .rp-sub {{ color: {TEXT_2}; font-size: 15px; margin-top: 8px; }}
+.rp-footer {{ position: fixed; left: 0; right: 0; bottom: 0; z-index: 99; text-align: center;
+             padding: 4px 16px; background: {BG}; border-top: 1px solid {GRID};
+             color: {TEXT_2}; font-size: 12px; }}
 .rp-notice {{ display: inline-block; margin: 16px 0 8px 0; padding: 8px 16px;
              border: 1px solid {GRID}; border-radius: 8px; background: transparent;
              color: {TEXT_2}; font-size: 13px; line-height: 1.4; }}
@@ -132,6 +130,12 @@ h4 {{ font-size: 16px !important; font-weight: 600 !important; margin: 24px 0 8p
 .rp-muted a {{ color: {ACCENT}; }}
 .rp-explain {{ color: {TEXT}; font-size: 14px; line-height: 1.6; max-width: 72ch; margin: 8px 0 16px 0; }}
 
+/* Quality check: what to fix */
+.rp-fix {{ border: 1px solid #6b5214; border-radius: 12px; padding: 16px; margin: 8px 0 16px 0; }}
+.rp-fix h4 {{ margin: 0 0 8px 0 !important; color: #f5d27a; }}
+.rp-fix p {{ margin: 8px 0 0 0; font-size: 14px; line-height: 1.5; }}
+.rp-fix span {{ color: {TEXT_2}; }}
+
 /* Quality-check chips */
 .rp-chips {{ display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 16px 0; }}
 .rp-chip {{ border-radius: 8px; padding: 4px 8px; font-size: 12px;
@@ -162,11 +166,6 @@ class AudioProblem(Exception):
 # ---------------------------------------------------------------------------
 # Training artefacts (loaded once)
 # ---------------------------------------------------------------------------
-@st.cache_resource
-def load_models():
-    return joblib.load("models/voice_models.joblib")
-
-
 @st.cache_data
 def load_training_features() -> pd.DataFrame:
     return pd.read_csv("results/features.csv")
@@ -185,64 +184,6 @@ def held_out_scores(model_name: str) -> pd.DataFrame:
     for tr, te in grouped_folds(y, groups, 0):
         oof[te] = make_model(model_name).fit(X[tr], y[tr]).predict_proba(X[te])[:, 1]
     return pd.DataFrame({"label": y, "score": oof})
-
-
-@st.cache_data
-def sample_training_row(_mtime: float) -> int | None:
-    """Row of results/features.csv that IS the sample recording, or None.
-
-    Found by matching the 18 measurements exactly (the sample's samples are
-    identical to the dataset file), so no participant ID is stored anywhere.
-    `_mtime` (the file's modification time) refreshes the cache if the file changes.
-    """
-    if not Path(SAMPLE_FILE).is_file():
-        return None
-    f = extract_features(SAMPLE_FILE)
-    train = load_training_features()
-    dist = ((train[FEATURE_COLUMNS] - pd.Series(f)[FEATURE_COLUMNS]).abs()
-            / train[FEATURE_COLUMNS].std()).sum(axis=1)
-    # Near-identical, and clearly closer than any other speaker. Not an exact-equality
-    # test: Praat/numpy on a different CPU (e.g. the Linux host vs the Mac that made
-    # features.csv) can differ in the last decimal places. Here the true match is ~0
-    # and the next-closest speaker is ~9 apart.
-    order = dist.sort_values()
-    row, best, second = int(order.index[0]), float(order.iloc[0]), float(order.iloc[1])
-    return row if best < 0.1 and second > 10 * max(best, 0.01) else None
-
-
-@st.cache_data
-def sample_held_out_score(row: int, model_name: str) -> tuple[float, float, float]:
-    """The sample speaker's held-out score from step 2's grouped cross-validation.
-
-    Same splits and seeds as step2_train_evaluate.py (20 repeats x 5 folds): in each
-    repeat, a model is trained on the folds that do NOT contain this speaker and
-    scores them. Returns (median, 5th pct, 95th pct) of those 20 held-out scores.
-    """
-    from common import N_REPEATS
-    train = load_training_features()
-    X, y = train[FEATURE_COLUMNS].to_numpy(float), train["label"].to_numpy()
-    groups = train["sample_id"].to_numpy()
-    scores = []
-    for rep in range(N_REPEATS):
-        for tr, te in grouped_folds(y, groups, rep):
-            if row in te:
-                model = make_model(model_name).fit(X[tr], y[tr])
-                scores.append(model.predict_proba(X[[row]])[0, 1])
-                break
-    s = np.array(scores)
-    return float(np.median(s)), float(np.percentile(s, 5)), float(np.percentile(s, 95))
-
-
-def score_range(feats: dict, model_name: str):
-    """(central, 5th pct, 95th pct): full model + spread over 100 bootstrap models."""
-    bundle = load_models()
-    x = np.array([[feats[c] for c in bundle["feature_columns"]]], dtype=float)
-    if np.isnan(x).any():
-        return None
-    m = bundle["models"][model_name]
-    point = m["full"].predict_proba(x)[0, 1]
-    boot = np.array([b.predict_proba(x)[0, 1] for b in m["bootstrap"]])
-    return float(point), float(np.percentile(boot, 5)), float(np.percentile(boot, 95))
 
 
 # ---------------------------------------------------------------------------
@@ -265,7 +206,7 @@ def prepare_audio(raw: bytes, filename: str) -> tuple[bytes, list[str]]:
     """Validate and convert any upload/recording to WAV with ffmpeg.
 
     Returns (wav_bytes, notes). Raises AudioProblem with a plain-language message
-    for empty, unsupported, unreadable, silent or too-short audio.
+    for empty, unsupported, unreadable, silent or very short audio.
     """
     notes = []
     ext = Path(filename).suffix.lower()
@@ -309,10 +250,6 @@ def prepare_audio(raw: bytes, filename: str) -> tuple[bytes, list[str]]:
         wav = sound_to_wav_bytes(snd)
         notes.append(f"The recording was longer than {MAX_ANALYSE_S:.0f} s, so only the first "
                      f"{MAX_ANALYSE_S:.0f} s were analysed.")
-    clip = float(np.mean(np.abs(snd.values) >= 0.99))
-    if clip > 0.01:
-        notes.append(f"{clip:.0%} of the recording is clipped (too loud). Moving a little "
-                     "further from the microphone would give cleaner measurements.")
     return wav, notes
 
 
@@ -343,39 +280,24 @@ def apply_degradation(snd: parselmouth.Sound, kind: str, level: str) -> parselmo
 
 @st.cache_data(show_spinner=False, max_entries=64, ttl=3600)
 def analyse(wav: bytes, kind: str, level: str, model_name: str) -> dict:
-    """Degrade (optionally) → extract features → score → plot traces. Cached per input."""
-    snd = load_sound(wav_bytes_to_sound(wav))          # mono, 8 kHz, peak-normalised
-    snd = apply_degradation(snd, kind, level)
+    """Quality check, then degrade (optionally), measure, score and trace. Cached per input.
+
+    The original clip is checked exactly as recorded; a degraded copy is checked after
+    the damage. `score` is None whenever the original clip fails the check."""
+    raw = wav_bytes_to_sound(wav)
+    snd = apply_degradation(load_sound(raw), kind, level)     # mono, 8 kHz, peak-normalised
+    q = check_quality(raw if level == "None" else snd)
     feats = extract_features(snd)
-    traces = analysis_traces(snd)
-    return {"feats": feats, "score": score_range(feats, model_name),
-            "traces": traces, "wav": sound_to_wav_bytes(load_sound(snd)),
-            "level_drop_db": level_drop_db(snd)}
+    ok = q.ok or level != "None"          # the noise test exists to show scores of bad audio
+    return {"feats": feats, "score": score_range(feats, model_name) if ok else None,
+            "score_small": score_range(feats, which="small") if ok else None,
+            "ok": q.ok, "problems": q.problems,
+            "traces": analysis_traces(snd), "wav": sound_to_wav_bytes(load_sound(snd))}
 
 
-def check_voicing(feats: dict, level_drop: float = 0.0):
-    """Refuse to score recordings with too little voice; return warnings otherwise."""
-    voiced = feats.get("voiced_duration_s", 0) or 0
-    if np.isnan(feats["f0_mean_hz"]) or voiced == 0:
-        raise AudioProblem(
-            "No voice pitch was detected.",
-            "This can happen with silence, whispering, or only background noise. Say a "
-            "steady, voiced “ahhh” at a comfortable pitch.")
-    if voiced < MIN_VOICED_S:
-        raise AudioProblem(
-            f"Only {voiced:.1f} s of steady voice was found. That's too short to measure.",
-            "Hold the “ahhh” for 3-5 seconds without stopping.")
+def measurement_warnings(feats: dict) -> list[str]:
+    """Milder issues in a clip that passed the quality check. The score is still shown."""
     warnings = []
-    if voiced < WARN_VOICED_S:
-        warnings.append(f"Only {voiced:.1f} s of steady voice. Jitter and shimmer are less "
-                        "reliable on short samples; 3-5 s is better.")
-    if level_drop > LEVEL_DROP_WARN_DB:
-        warnings.append(
-            f"The volume dropped by about {level_drop:.0f} dB after the first half-second. If "
-            "you didn't get quieter on purpose, your device is probably applying noise "
-            "suppression (it treats a steady “ahhh” as background noise). Try turning off "
-            "“Voice Isolation” or noise cancelling (on macOS: Control Centre, Mic Mode, "
-            "Standard), or record with another app and upload the file.")
     if feats["voiced_fraction"] < 0.7:
         warnings.append("The pitch dropped out for part of the recording (breaks, noise "
                         "or a fading voice).")
@@ -481,34 +403,21 @@ def fig_signal(tr) -> go.Figure:
     return fig
 
 
-def fig_score(score, oof: pd.DataFrame, mark_row: int | None = None) -> go.Figure:
-    """Your score range on the same 0-1 axis as the 81 held-out dataset speakers.
-
-    `mark_row` (a row of results/features.csv) rings that speaker's dot, used to
-    show where the sample recording's speaker sits among the others.
-    """
+def fig_score(score, oof: pd.DataFrame) -> go.Figure:
+    """Your score range on the same 0-1 axis as the 81 held-out dataset speakers."""
     point, lo, hi = score
     rng = np.random.default_rng(1)
     fig = go.Figure()
     fig.add_vrect(x0=0.5, x1=1, fillcolor=PD_COLOR, opacity=0.05, line_width=0)
     fig.add_vrect(x0=0, x1=0.5, fillcolor=HC_COLOR, opacity=0.05, line_width=0)
-    marked = None
     for lab, name, color, y in ((0, "Healthy speakers (held out)", HC_COLOR, 2),
                                 (1, "Parkinson's speakers (held out)", PD_COLOR, 1)):
         s = oof.loc[oof.label == lab, "score"]
         ys = y + rng.uniform(-0.22, 0.22, len(s))
-        if mark_row is not None and mark_row in s.index:
-            marked = (float(s[mark_row]), float(ys[list(s.index).index(mark_row)]))
         fig.add_trace(go.Scatter(
             x=s, y=ys, mode="markers", name=name,
             marker=dict(size=8, color=color, line=dict(width=1, color=BG)),
             hovertemplate=f"{name}<br>score %{{x:.2f}}<extra></extra>"))
-    if marked is not None:
-        fig.add_trace(go.Scatter(
-            x=[marked[0]], y=[marked[1]], mode="markers+text", text=["sample"],
-            textposition="top center", textfont=dict(color=TEXT, size=11),
-            marker=dict(size=16, color="rgba(0,0,0,0)", line=dict(width=2, color=ACCENT)),
-            hovertemplate="The sample's speaker, scored held out: %{x:.2f}<extra></extra>"))
     fig.add_trace(go.Scatter(x=[lo, hi], y=[0, 0], mode="lines",
                              line=dict(color=ACCENT, width=12), hoverinfo="skip"))
     fig.add_trace(go.Scatter(
@@ -698,71 +607,125 @@ def header():
         <div class="rp-title">Sustained-Vowel Voice Analysis</div>
         <div class="rp-sub">A sustained “ahhh”, measured with Praat and compared with a small research dataset.</div>
         <div class="rp-notice">{PROTOTYPE}. Trained on 81 telephone recordings.</div>
+        <div class="rp-footer">{PROTOTYPE}</div>
         """, unsafe_allow_html=True)
 
 
-def empty_state(where: str):
-    st.markdown(f"<div class='rp-card'><h4>No recording yet</h4><p>Record or upload a "
-                f"steady “ahhh” in the <b>Record</b> tab to see {where}.</p></div>",
-                unsafe_allow_html=True)
+def show_fixes(problems, heading="This recording can't be scored"):
+    """What failed the quality check and how to fix it. Never shown next to a score."""
+    st.markdown(f"<div class='rp-fix'><h4>{heading}</h4>" + "".join(
+        f"<p><b>{title}</b> <span>{advice}</span></p>" for _, title, advice in problems)
+        + "</div>", unsafe_allow_html=True)
 
 
-def show_problem(p: AudioProblem):
-    st.error(f"**{p.title}**  \n{p.advice}")
+def tab_record() -> tuple[list, bool]:
+    """Controls for the Record tab. Returns ([(raw_bytes, filename) or None, ...], is_sample).
 
-
-def tab_record():
-    """Controls for the Record tab. Returns (raw_bytes, filename, is_sample) or None.
-
-    The visitor's own recording/upload always wins. Otherwise the sample in
-    SAMPLE_FILE is loaded automatically so the page is never blank. If there is
-    no sample file, nothing is loaded and a short note explains why.
+    One entry in one-clip mode, three in three-clip mode (None = not recorded yet). The
+    visitor's audio always wins; with none, the synthetic samples fill every slot.
     """
-    # The three steps, as one compact line above the controls.
     st.markdown(
         "<div class='rp-steps'>"
         "<span><b>1</b>Sit 20-30 cm from the microphone in a quiet room</span>"
         "<span><b>2</b>Say one steady “ahhh” at a comfortable pitch</span>"
         "<span><b>3</b>Hold it for 3-5 seconds, then stop</span>"
         "</div>", unsafe_allow_html=True)
-
-    c1, c2 = st.columns(2, gap="medium")
+    mode = st.segmented_control(
+        "Number of recordings", MODES, default=MODES[0], key="mode",
+        help="Three clips: each is checked and scored on its own, then averaged.") or MODES[0]
+    n = 3 if mode == MODES[1] else 1
     v = st.session_state.get("input_version", 0)     # bumped when the visitor's audio is cleared
-    recorded = c1.audio_input("Record", key=f"rec_{v}")
-    uploaded = c2.file_uploader("Or upload a file", key=f"up_{v}",
-                                help="WAV, MP3, M4A, OGG, WEBM, FLAC, AAC or OPUS, up to 25 MB")
-    user_audio = uploaded or recorded
-    sample_ok = Path(SAMPLE_FILE).is_file()
+    types = "WAV, MP3, M4A, OGG, WEBM, FLAC, AAC or OPUS, up to 25 MB"
+    if n == 1:
+        c1, c2 = st.columns(2, gap="medium")
+        recorded = [c1.audio_input("Record", key=f"rec_{v}")]
+        up = c2.file_uploader("Or upload a file", key=f"up_{v}", help=types)
+        uploaded = [up] if up else []
+    else:
+        cols = st.columns(3, gap="medium")
+        recorded = [c.audio_input(f"Clip {i + 1}", key=f"rec3_{i}_{v}") for i, c in enumerate(cols)]
+        uploaded = st.file_uploader("Or upload three files", key=f"up3_{v}", help=types,
+                                    accept_multiple_files=True) or []
+        if len(uploaded) > 3:
+            st.caption("Only the first three files are used.")
 
-    # Buttons appear only while the visitor's own audio is loaded.
-    if user_audio:
+    # Uploaded files fill the slots in order; recordings fill whatever is left.
+    clips = [uploaded[i] if i < len(uploaded) else recorded[i] for i in range(n)]
+    has_user_audio = any(clips)
+    if has_user_audio:
+        c1, c2 = st.columns(2, gap="medium")
         c1.button("Delete my audio", on_click=forget_user_audio, kwargs={"confirm": True},
                   width="stretch", key="delete_audio",
-                  help="Removes your recording and its analysis from this app's memory.")
-        if sample_ok:
-            c2.button("Back to sample", on_click=forget_user_audio, kwargs={"confirm": False},
-                      width="stretch", key="back_to_sample",
-                      help="Removes your recording from this app's memory and shows the "
-                           "sample recording again.")
-    # Softer wording until /dev/shm (RAM-only temp files) is confirmed on the host;
-    # see the "Temporary audio files" line under Advanced.
+                  help="Removes your recordings and their analysis from this app's memory.")
+        c2.button("Back to sample", on_click=forget_user_audio, kwargs={"confirm": False},
+                  width="stretch", key="back_to_sample",
+                  help="Removes your recordings from this app's memory and shows the sample again.")
     st.caption("Audio is used only for this analysis and is not stored permanently.")
-
-    if uploaded and recorded:
+    if any(u and r for u, r in zip(uploaded, recorded)):
         st.caption("Using the uploaded file. Remove it to analyse your recording instead.")
-    if user_audio:
-        return user_audio.getvalue(), getattr(user_audio, "name", "") or "recording.wav", False
-    if sample_ok:
-        try:
-            return Path(SAMPLE_FILE).read_bytes(), Path(SAMPLE_FILE).name, True
-        except OSError:
-            pass
-    st.caption("No sample recording is included. Add your own recording (not from the "
-               f"dataset) as {SAMPLE_FILE} to show one here before anything is recorded.")
-    return None
+    if has_user_audio:
+        return [(c.getvalue(), getattr(c, "name", "") or "recording.wav") if c else None
+                for c in clips], False
+    return [(Path(f).read_bytes(), Path(f).name) for f in SAMPLE_FILES[:n]], True
 
 
-def _eval_sentences_main(r: pd.DataFrame, chance: float) -> str:
+def fig_clips(scores: list, label: str) -> go.Figure:
+    """One row per clip (dot = score, line = range over 100 models) and their average."""
+    fig = go.Figure()
+    names = [f"Clip {i + 1}" for i in range(len(scores))]
+    for name, (point, lo, hi) in zip(names, scores):
+        fig.add_trace(go.Scatter(x=[lo, hi], y=[name, name], mode="lines", hoverinfo="skip",
+                                 line=dict(color=_rgba(ACCENT, 0.45), width=4)))
+        fig.add_trace(go.Scatter(x=[point], y=[name], mode="markers",
+                                 marker=dict(size=12, color=ACCENT, line=dict(width=2, color=BG)),
+                                 hovertemplate=f"{name}: %{{x:.2f}} (range {lo:.2f}-{hi:.2f})<extra></extra>"))
+    mean = float(np.mean([p for p, _, _ in scores]))
+    fig.add_trace(go.Scatter(x=[mean], y=["Average"], mode="markers",
+                             marker=dict(size=16, symbol="diamond", color=TEXT, line=dict(width=2, color=BG)),
+                             hovertemplate="Average: %{x:.2f}<extra></extra>"))
+    fig.add_vline(x=0.5, line=dict(color=TEXT_2, dash="dash", width=1))
+    fig.update_yaxes(categoryorder="array", categoryarray=["Average"] + names[::-1], showgrid=False)
+    fig.update_xaxes(range=[0, 1], tickvals=[0, 0.25, 0.5, 0.75, 1],
+                     title_text="Score: 0 = like the healthy group, 1 = like the Parkinson's group",
+                     title_font=dict(size=12, color=TEXT_2))
+    return style(fig, 240, label)
+
+
+def three_clip_summary(clips: list, key: str):
+    """Each clip's score, their average and range. The average needs three usable clips."""
+    cells = []
+    for i, c in enumerate(clips):
+        if c is None:
+            value, sub = "Not recorded", "record or upload this clip"
+        elif c["score"] is None:
+            value, sub = "No score", (", ".join(PROBLEM_NAMES.get(p[0], p[1]) for p in c["problems"])
+                                      or "some features couldn't be measured")
+        else:
+            value, sub = f"{c['score'][0]:.2f}", f"range {c['score'][1]:.2f}–{c['score'][2]:.2f}"
+        cells.append((f"Clip {i + 1}", value, sub, False))
+    good = [c["score"] for c in clips if c is not None and c["score"] is not None]
+    if len(good) == 3:
+        s = spread([g[0] for g in good])
+        cells.append(("Average of three", f"{s['mean']:.2f}",
+                      f"clips {s['min']:.2f}–{s['max']:.2f}, SD {s['sd']:.2f}", True))
+    else:
+        cells.append(("Average of three", "Not yet", f"{len(good)} of 3 clips usable", False))
+    st.markdown("<div class='rp-tiles'>" + "".join(
+        f"<div class='rp-tile'><div class='rp-tile-label'>{a}</div>"
+        f"<div class='rp-tile-value{' accent' if hl else ''}'>{b}</div>"
+        f"<div class='rp-tile-sub' title='{c}'>{c}</div></div>" for a, b, c, hl in cells) + "</div>",
+        unsafe_allow_html=True)
+    if len(good) == 3:
+        show(fig_clips(good, "Three clips and their average"), key=key)
+        st.caption("Line: 5th-95th percentile over 100 models. Averaging evens out differences "
+                   "between clips. It can't fix a bias they all share, such as the same noisy room, "
+                   "or make the score a measure of Parkinson's.")
+
+
+MODES = ["One clip", "Three clips and average"]
+
+
+def _eval_sentences_main(r: pd.DataFrame, chance: float, p: float) -> str:
     """Two sentences for chart 1, worded from the numbers (not assumed)."""
     voice, rec = r.loc["Voice (18 features)"].acc_mean, r.loc["Recording only (sanity check)"].acc_mean
     age = r.loc["Age only"].acc_mean
@@ -774,10 +737,10 @@ def _eval_sentences_main(r: pd.DataFrame, chance: float) -> str:
              if rec > voice else f", above recording properties alone ({rec:.0%})."))
     gap = voice - chance
     s2 = (f"The voice model is {gap * 100:.0f} points above chance ({chance:.0%}), but a "
-          f"permutation test (p ≈ {PERM_P_VOICE}) shows a gap this size could easily arise by luck."
-          if PERM_P_VOICE > 0.05 else
+          f"permutation test (p ≈ {p}) shows a gap this size could easily arise by luck."
+          if p > 0.05 else
           f"The voice model is {gap * 100:.0f} points above chance ({chance:.0%}), and a "
-          f"permutation test (p ≈ {PERM_P_VOICE}) suggests this is unlikely to be luck.")
+          f"permutation test (p ≈ {p}) suggests this is unlikely to be luck.")
     return f"{s1} {s2}"
 
 
@@ -880,6 +843,30 @@ def fig_eval_covariates(cov: dict, model_name: str) -> go.Figure:
     return fig
 
 
+def fig_audits(audits: list) -> go.Figure:
+    """Voice vs recording properties, balanced accuracy with fold spread, per dataset."""
+    fig = go.Figure()
+    for model, color in (("Voice only", ACCENT), ("Recording properties only", NEUTRAL)):
+        ms = [next(m for m in a["subsets"][0]["models"] if m["model"] == model) for _, a, _ in audits]
+        fig.add_trace(go.Bar(
+            name=model, y=[lab for lab, _, _ in audits], x=[m["bal_mean"] for m in ms], orientation="h",
+            marker=dict(color=color), text=[f"{m['bal_mean']:.2f}" for m in ms], textposition="inside",
+            insidetextanchor="start", textfont=dict(color="#0b0b0c" if color == ACCENT else TEXT, size=11),
+            error_x=dict(type="data", symmetric=False, array=[m["bal_p95"] - m["bal_mean"] for m in ms],
+                         arrayminus=[m["bal_mean"] - m["bal_p5"] for m in ms], color=TEXT_2, thickness=1, width=4),
+            customdata=[m["p_bal"] for m in ms],
+            hovertemplate=model + ": %{x:.2f}, permutation p = %{customdata:.3f}<extra></extra>"))
+    fig.add_vline(x=0.5, line=dict(color=TEXT_2, dash="dot", width=1))
+    fig.update_xaxes(range=[0, 1.02], tickvals=[0, 0.25, 0.5, 0.75, 1], title_font=dict(size=12, color=TEXT_2),
+                     title_text="Balanced accuracy on unseen speakers (0.50 = guessing, line = 5th-95th pct of folds)")
+    fig.update_yaxes(autorange="reversed", showgrid=False)
+    fig.update_layout(barmode="group", bargap=0.35, bargroupgap=0.08)
+    style(fig, 90 + 64 * len(audits))
+    fig.update_layout(showlegend=True, margin=dict(t=40),
+                      legend=dict(orientation="h", y=1.02, yanchor="bottom", x=0, font=dict(color=TEXT_2)))
+    return fig
+
+
 def tab_evaluation(model_name: str):
     """How well does it work? Earlier results + the covariate analysis, plainly worded."""
     model_label = {"logreg": "logistic regression", "rf": "random forest"}[model_name]
@@ -895,7 +882,7 @@ def tab_evaluation(model_name: str):
         train = load_training_features()
         chance = max(train.label.mean(), 1 - train.label.mean())
         show(fig_eval_main(r, chance), key="chart_eval_main")
-        st.markdown(f"<p class='rp-explain'>{_eval_sentences_main(r, chance)}</p>",
+        st.markdown(f"<p class='rp-explain'>{_eval_sentences_main(r, chance, PERM_P_VOICE[model_name])}</p>",
                     unsafe_allow_html=True)
 
     st.markdown("#### Does the voice add anything beyond age?")
@@ -910,6 +897,27 @@ def tab_evaluation(model_name: str):
         show(fig_eval_covariates(cov, model_name), key="chart_eval_covariates")
         st.markdown(f"<p class='rp-explain'>{_eval_sentences_covariates(cov, model_name)}</p>",
                     unsafe_allow_html=True)
+
+    st.markdown("#### The same audit on two datasets")
+    st.caption("From audit.py, which works on any folder of recordings. MDVR-KCL (King's College London, "
+               "CC BY 4.0) is reading and conversation, so it uses its own features and its own models. "
+               "The vowel model is never applied to it.")
+    audits = [(lab, _load_json(f"results/audit_{k}.json"), Path(f"results/audit_{k}.html"))
+              for k, lab in (("figshare", "Held vowels (figshare)"), ("mdvr_readtext", "Reading aloud (MDVR-KCL)"),
+                             ("mdvr_spontaneousdialogue", "Conversation (MDVR-KCL)"))]
+    audits = [a for a in audits if a[1]]
+    if audits:
+        show(fig_audits(audits), key="chart_audits")
+        st.markdown("".join(f"<p class='rp-explain'><b>{lab}.</b> {a['verdict']}</p>" for lab, a, _ in audits),
+                    unsafe_allow_html=True)
+        n_small = min(min(a["subsets"][0]["n_neg"], a["subsets"][0]["n_pos"]) for _, a, _ in audits)
+        st.caption(f"All of these datasets are small (as few as {n_small} speakers in a group), and the "
+                   "p-values are not corrected for running several tests. MDVR-KCL comes without ages, "
+                   "so age can't be ruled out as the explanation there.")
+        for c, (lab, _, h) in zip(st.columns(len(audits)), audits):
+            if h.is_file():
+                c.download_button(f"Report: {lab}", h.read_bytes(), h.name, "text/html",
+                                  width="stretch", key=f"dl_{h.stem}")
 
     st.markdown("#### How this works and what it can't tell you")
     st.markdown(
@@ -926,40 +934,28 @@ def tab_evaluation(model_name: str):
 
 AGE_DEMO_NOTE = ("In this dataset the Parkinson's group is about 20 years older, so this score "
                  "is mostly driven by the age you enter. It is a demonstration, not a prediction.")
-MODEL_C_COLUMNS = ["age", "sex_male"] + FEATURE_COLUMNS     # Model C from step4_covariates.py
 
 
 @st.cache_resource
-def model_c_ensemble(model_name: str, exclude_row: int | None):
-    """Model C (age + sex + 18 voice features), trained in memory for the age-aware demo.
+def load_model_c() -> dict:
+    """Model C (age + sex + 18 voice features), made by build_model_c.py.
 
-    Same classifier settings as everywhere else (common.make_model) and the same
-    score-range method as the main score: one model on all rows plus a bootstrap
-    ensemble (100 for logistic regression, 30 for random forest, as in step 2).
-    `exclude_row` leaves one speaker out (the sample's), so the sample is scored by
-    models that never saw it. Nothing is written to disk.
-    """
-    from sklearn.utils import resample
-    train = load_training_features().copy()
-    train["sex_male"] = (train["sex"] == "M").astype(int)
-    if exclude_row is not None:
-        train = train.drop(index=exclude_row)
-    X, y = train[MODEL_C_COLUMNS].to_numpy(float), train["label"].to_numpy()
-    full = make_model(model_name).fit(X, y)
-    boot = [make_model(model_name).fit(*resample(X, y, stratify=y, random_state=b))
-            for b in range(100 if model_name == "logreg" else 30)]
-    return full, boot
+    Pre-trained, so the public app never holds participants' ages or sexes."""
+    import joblib
+    return joblib.load("models/model_c.joblib")
 
 
-def model_c_score(feats: dict, age: float, sex_male: int, model_name: str,
-                  exclude_row: int | None):
+def model_c_score(feats: dict, age: float, sex_male: int, model_name: str):
     """(central, 5th pct, 95th pct) for one recording at a given age and sex."""
-    x = np.array([[age, sex_male] + [feats[c] for c in FEATURE_COLUMNS]], dtype=float)
+    bundle = load_model_c()
+    f = {**feats, "age": age, "sex_male": sex_male}
+    x = np.array([[f[c] for c in bundle["feature_columns"]]], dtype=float)
     if np.isnan(x).any():
         return None
-    full, boot = model_c_ensemble(model_name, exclude_row)
-    b = np.array([m.predict_proba(x)[0, 1] for m in boot])
-    return float(full.predict_proba(x)[0, 1]), float(np.percentile(b, 5)), float(np.percentile(b, 95))
+    m = bundle["models"][model_name]
+    b = np.array([k.predict_proba(x)[0, 1] for k in m["bootstrap"]])
+    return (float(m["full"].predict_proba(x)[0, 1]),
+            float(np.percentile(b, 5)), float(np.percentile(b, 95)))
 
 
 def age_aware_demo(shown: dict | None, model_name: str):
@@ -972,22 +968,20 @@ def age_aware_demo(shown: dict | None, model_name: str):
                 unsafe_allow_html=True)
     st.caption("Optional. Age and sex are used only for this calculation and are not "
                "stored or logged.")
-    if shown is None:
-        st.caption("Record or upload a recording (or wait for the sample to load) first.")
+    if shown is None or shown["score"] is None:
+        st.caption("This needs a recording that passes the quality check.")
         return
     c1, c2 = st.columns(2, gap="medium")
     age = c1.number_input("Age", min_value=18, max_value=100, value=50, step=1, key="demo_age")
     sex = c2.radio("Sex", ["Female", "Male"], horizontal=True, key="demo_sex",
                    help="The dataset records sex as female or male only.")
     sex_male = int(sex == "Male")
-    exclude = shown.get("mark_row")          # the sample's own row, if this is the sample
-    train = load_training_features()
-    lo_age, hi_age = int(train.age.min()), int(round(train.age.max()))
+    lo_age, hi_age = load_model_c()["age_range"]
     if not (lo_age <= age <= hi_age):
         st.caption(f"{age} is outside the ages in the dataset ({lo_age}-{hi_age}), so this "
                    "score is an extrapolation.")
 
-    score = model_c_score(shown["feats"], age, sex_male, model_name, exclude)
+    score = model_c_score(shown["feats"], age, sex_male, model_name)
     if score is None:
         st.caption("Some voice features couldn't be measured, so no score can be shown.")
         return
@@ -998,13 +992,12 @@ def age_aware_demo(shown: dict | None, model_name: str):
                 f"<div class='rp-tile-label'>Score range with age {age}, {sex.lower()}</div>"
                 f"<div class='rp-tile-value accent'>{lo:.2f}–{hi:.2f}</div>"
                 f"<div class='rp-tile-sub'>central {point:.2f} · Model C: age, sex and voice"
-                + (" · models never saw this speaker" if exclude is not None else "")
-                + "</div></div></div>", unsafe_allow_html=True)
+                "</div></div></div>", unsafe_allow_html=True)
 
     # The same recording at three ages: what changes is age alone.
     tiles = []
     for a in (30, 50, 70):
-        sp, slo, shi = model_c_score(shown["feats"], a, sex_male, model_name, exclude)
+        sp, slo, shi = model_c_score(shown["feats"], a, sex_male, model_name)
         tiles.append(f"<div class='rp-tile'><div class='rp-tile-label'>Age {a}</div>"
                      f"<div class='rp-tile-value'>{slo:.2f}–{shi:.2f}</div>"
                      f"<div class='rp-tile-sub'>central {sp:.2f}</div></div>")
@@ -1022,7 +1015,7 @@ def age_aware_demo(shown: dict | None, model_name: str):
         finding = (f" In cross-validation on all 81 speakers, age and sex alone scored "
                    f"{acc['A: age + sex']:.0%} and age plus voice scored "
                    f"{acc['C: age + sex + voice']:.0%}: adding the voice did not help.")
-    st.markdown(f"<p class='rp-muted' style='margin:0'>See the <a href='?tab=4' target='_blank' "
+    st.markdown(f"<p class='rp-muted' style='margin:0'>See the <a href='?tab=5' target='_blank' "
                 f"rel='noopener'>Evaluation tab</a> (opens in a new tab).{finding}</p>",
                 unsafe_allow_html=True)
 
@@ -1040,7 +1033,7 @@ def advanced_settings(shown: dict | None = None, model_name: str = "logreg"):
         age_aware_demo(shown, model_name)
 
 
-TAB_NAMES = ["Record", "Your voice vs. dataset", "Noise test", "Evaluation"]
+TAB_NAMES = ["Record", "Your voice vs. dataset", "Noise test", "Reliability", "Evaluation"]
 
 
 def forget_user_audio(confirm: bool = True):
@@ -1054,9 +1047,7 @@ def forget_user_audio(confirm: bool = True):
        to the sample recording (if there is one).
     3. Reset the degradation sliders; show a confirmation if `confirm` is True.
     """
-    active = st.session_state.pop("_active_input", None)
-    if active is not None:
-        raw, name, wav = active
+    for raw, name, wav in st.session_state.pop("_active_inputs", []):
         prepare_audio.clear(raw, name)
         if wav is not None:
             for model in ("logreg", "rf"):
@@ -1075,16 +1066,10 @@ def summary_tiles(base: dict, issues: list[str]):
     """Four outline tiles under the controls: voice duration, pitch, score, quality."""
     f, score = base["feats"], base["score"]
     rng = "n/a" if score is None else f"{score[1]:.2f}–{score[2]:.2f}"
-    if not issues:
-        quality, why = "Good", "no problems detected"
-    else:
-        quality = "Fair" if len(issues) == 1 else "Poor"
-        why = issues[0].split(".")[0]
-        why = why if len(why) <= 60 else why[:57] + "..."
+    quality, why = ("Passed", "all checks passed") if not issues else ("Passed, with notes", issues[0].split(".")[0])
     tiles = [("Voiced duration", f"{f['voiced_duration_s']:.1f} s", "steady voice found"),
              ("Mean pitch", f"{f['f0_mean_hz']:.0f} Hz", "average over the vowel"),
-             ("Score range", rng, "held out, 20 CV repeats" if base.get("held_out")
-              else "5th-95th pct of 100 models"),
+             ("Score range", rng, "5th-95th pct across models"),
              ("Recording quality", quality, why)]
     st.markdown("<div class='rp-tiles'>" + "".join(
         f"<div class='rp-tile'><div class='rp-tile-label'>{label}</div>"
@@ -1108,13 +1093,32 @@ def record_results(base: dict, model_name: str):
         st.markdown(f"<div class='rp-card'><div class='rp-stat-label'>Score range</div>"
                     f"<div class='rp-range'>{lo:.2f} – {hi:.2f}</div>"
                     f"<div class='rp-muted'>central estimate {point:.2f} · scale 0-1</div>"
-                    f"<div class='rp-muted' style='margin-top:8px'>"
-                    + (HELD_OUT_NOTE + " " if base.get("held_out") else "")
-                    + "Not a probability of having Parkinson's.</div></div>",
+                    "<div class='rp-muted' style='margin-top:8px'>"
+                    "Not a probability of having Parkinson's.</div></div>",
                     unsafe_allow_html=True)
     with c2:
-        show(fig_score(base["score"], held_out_scores(model_name), base.get("mark_row")),
-             key="chart_score_record")
+        show(fig_score(base["score"], held_out_scores(model_name)), key="chart_score_record")
+
+
+def analyse_clip(raw: bytes, name: str, model_name: str, is_sample: bool) -> dict:
+    """Convert, check, measure and score one clip. Problems come back in the result."""
+    inputs = st.session_state.setdefault("_active_inputs", [])
+    try:
+        if not is_sample:
+            inputs.append((raw, name, None))         # remembered so it can be deleted later
+        wav, notes = prepare_audio(raw, name)
+        if not is_sample:
+            inputs[-1] = (raw, name, wav)
+        base = analyse(wav, "Background noise", "None", model_name)
+        notes = notes + (measurement_warnings(base["feats"]) if base["ok"] else [])
+        return {**base, "source_wav": wav, "notes": notes}
+    except AudioProblem as p:
+        problem = ("unreadable", p.title, p.advice)
+    except Exception as e:                           # last-resort safety net
+        problem = ("unreadable", "Something went wrong analysing this audio.",
+                   f"Please try another recording. ({type(e).__name__})")
+    return {"score": None, "score_small": None, "ok": False, "problems": [problem],
+            "notes": [], "traces": None, "feats": None}
 
 
 def main():
@@ -1124,101 +1128,77 @@ def main():
     # from the previous run (session state) is used everywhere above it.
     model_name = st.session_state.get("model", "logreg")
 
-    # ?tab=1..4 in the URL opens that tab first.
+    # ?tab=1..5 in the URL opens that tab first.
     first = st.query_params.get("tab", "1")
-    default = TAB_NAMES[int(first) - 1] if first in ("1", "2", "3", "4") else TAB_NAMES[0]
+    default = TAB_NAMES[int(first) - 1] if first in ("1", "2", "3", "4", "5") else TAB_NAMES[0]
     # Shown above the tabs so it's visible whichever tab the visitor was on.
     if st.session_state.pop("_deleted_flash", False):
         st.success("Your audio and its analysis were deleted from this app's memory.")
-    t1, t2, t3, t4 = st.tabs(TAB_NAMES, key="main_tabs", default=default)
+    t1, t2, t3, t4, t5 = st.tabs(TAB_NAMES, key="main_tabs", default=default)
 
     # ---- Record: controls, then results (the sample's, until the visitor records) --
-    wav, base, problem, is_sample = None, None, None, False
     with t1:
-        source = tab_record()
-        if source is not None:
-            raw, name, is_sample = source
-            if not is_sample:
-                # Remember exactly what was cached so it can be deleted later.
-                st.session_state._active_input = (raw, name, None)
-            try:
-                with st.spinner("Converting and measuring..."):
-                    wav, notes = prepare_audio(raw, name)
-                    if not is_sample:
-                        st.session_state._active_input = (raw, name, wav)
-                    base = analyse(wav, "Background noise", "None", model_name)
-                    warnings = check_voicing(base["feats"], base["level_drop_db"])
-            except AudioProblem as p:
-                problem, wav, base = p, None, None
-                show_problem(p)
-            except Exception as e:                       # last-resort safety net
-                problem, wav, base = AudioProblem("Something went wrong analysing this audio.",
-                                                  f"Please try another recording. ({type(e).__name__})"), None, None
-                show_problem(problem)
+        sources, is_sample = tab_record()
+        # Keep only what is loaded now, but still clear older clips of this visit.
+        with st.spinner("Checking and measuring..."):
+            clips = [analyse_clip(*s, model_name, is_sample) if s else None for s in sources]
+        if not is_sample:
+            st.session_state._active_inputs = list(dict.fromkeys(st.session_state._active_inputs))
+        three = len(clips) == 3
+        # The clip the other tabs use: the first usable one, else the first one recorded.
+        given = [i for i, c in enumerate(clips) if c is not None]
+        used = next((i for i in given if clips[i]["score"] is not None), given[0])
+        base = clips[used]
 
-        # For the sample (a dataset speaker), show the held-out score from the grouped
-        # cross-validation instead of the score from models trained on all 81 speakers.
-        # `shown` is used by Record and Your voice vs. dataset; Noise test keeps `base`.
-        shown = base
-        if base is not None and is_sample:
-            row = sample_training_row(Path(SAMPLE_FILE).stat().st_mtime)
-            if row is not None:
-                shown = {**base, "score": sample_held_out_score(row, model_name),
-                         "held_out": True, "mark_row": row}
-
-        if base is not None:
-            if is_sample:
-                cite = SAMPLE_CITATION or "Dataset citation to be added."
-                if SAMPLE_CITATION_URL:
-                    cite += (f" <a href='{SAMPLE_CITATION_URL}' target='_blank' "
-                             f"rel='noopener'>{SAMPLE_CITATION_URL}</a>")
-                st.markdown(f"<div class='rp-sample-label'>{SAMPLE_LABEL}</div>"
-                            f"<div class='rp-sample-cite'>{cite}</div>",
-                            unsafe_allow_html=True)
-            summary_tiles(shown, warnings + notes)
-            for w in warnings + notes:
+        if is_sample:
+            st.markdown(f"<div class='rp-sample-label'>{SAMPLE_LABEL}</div>", unsafe_allow_html=True)
+        if three:
+            three_clip_summary(clips, key="chart_three_record")
+        for i in given:
+            if not clips[i]["ok"]:
+                show_fixes(clips[i]["problems"], f"Clip {i + 1} can't be scored: record it again"
+                           if three else "This recording can't be scored")
+        if base["score"] is not None:
+            if three:
+                st.markdown(f"#### Clip {used + 1} in detail")
+            summary_tiles(base, base["notes"])
+            for w in base["notes"]:
                 st.warning(w)
-            record_results(shown, model_name)
+            record_results(base, model_name)
+        elif base["traces"] is not None:
+            show(fig_signal(base["traces"]), key="chart_signal")
+
+    def caption(extra=""):
+        parts = []
+        if is_sample:
+            parts.append("Showing the computer-generated sample. Record or upload your own in the "
+                         "Record tab to replace it.")
+        if three:
+            parts.append(f"This tab uses clip {used + 1}.")
+        if parts or extra:
+            st.caption(" ".join(parts + [extra]).strip())
 
     # ---- Your voice vs. dataset, Noise test --------------------------------
     with t2:
-        if base is None:
-            # (plain if/else: a bare one-line conditional would be echoed to the
-            #  page as "None" by Streamlit's magic)
-            if problem:
-                show_problem(problem)
-            else:
-                empty_state("how it compares with the dataset")
+        if base["score"] is None:
+            show_fixes(base["problems"])
         else:
-            if is_sample:
-                st.caption("Showing the sample recording. Record or upload your own in the "
-                           "Record tab to replace it.")
-            tab_dataset(shown, model_name)
+            caption()
+            tab_dataset(base, model_name)
     with t3:
-        if base is None or base["score"] is None:
-            if problem:
-                show_problem(problem)
-            else:
-                empty_state("how recording quality moves the score")
+        if base["score"] is None:
+            show_fixes(base["problems"])
         else:
-            if is_sample:
-                st.caption("Showing the sample recording. Here both scores come from the "
-                           "models trained on all 81 speakers (including this one), so the "
-                           "comparison shows the effect of recording quality only.")
-            tab_noise(wav, base, model_name)
+            caption()
+            tab_noise(base["source_wav"], base, model_name)
 
-    # ---- Evaluation (needs no audio) ----------------------------------------
+    # ---- Reliability and Evaluation (saved results; need no audio) -------------
     with t4:
+        tab_reliability(clips if three else None, is_sample)
+    with t5:
         tab_evaluation(model_name)
 
-    advanced_settings(shown, model_name)
-
-
-
-
-
-
-
+    advanced_settings(base, model_name)
 
 
 def tab_dataset(base: dict, model_name: str):
@@ -1237,8 +1217,7 @@ def tab_dataset(base: dict, model_name: str):
                         f"<p style='margin-top:16px'>In this dataset the score mostly reflects "
                         f"age and recording quality, not Parkinson's.</p>"
                         f"<div class='rp-muted' style='margin-top:8px'>"
-                        + (HELD_OUT_NOTE + " " if base.get("held_out") else "")
-                        + f"{PROTOTYPE}</div></div>", unsafe_allow_html=True)
+                        f"{PROTOTYPE}</div></div>", unsafe_allow_html=True)
         with c2:
             st.markdown(explain_score(base["score"], oof))
             st.caption("The score measures how much this recording's 18 measurements resemble "
@@ -1248,7 +1227,7 @@ def tab_dataset(base: dict, model_name: str):
                        "score more than the voice does (see Evaluation and Noise test). It is "
                        "**not** a probability of having Parkinson's. The range is the 5th-95th "
                        "percentile over 100 models, each trained on a resampled copy of the data.")
-        show(fig_score(base["score"], oof, base.get("mark_row")), key="chart_score")
+        show(fig_score(base["score"], oof), key="chart_score")
         st.caption("Dots: each of the 81 dataset speakers, scored by a model that never saw "
                    "them. The heavy overlap is why no single score can be trusted.")
 
@@ -1275,6 +1254,119 @@ def tab_dataset(base: dict, model_name: str):
         st.dataframe(tbl.round(3), hide_index=True, width="stretch")
 
 
+def fig_pair(rows: list, title: str, xtitle: str, xmax: float, fmt: str) -> go.Figure:
+    """Grouped bars: 18-feature model (green) vs 5-feature model (gray), one row per item."""
+    fig = go.Figure()
+    for j, (which, color) in enumerate((("full", ACCENT), ("small", NEUTRAL))):
+        fig.add_trace(go.Bar(
+            name=MODEL_LABELS[which], y=[r[0] for r in rows], x=[r[1 + j] for r in rows],
+            orientation="h", marker=dict(color=color), text=[format(r[1 + j], fmt) for r in rows],
+            textposition="outside", cliponaxis=False, textfont=dict(color=TEXT, size=11),
+            hovertemplate=f"{MODEL_LABELS[which]}, %{{y}}: %{{x:{fmt}}}<extra></extra>"))
+    fig.update_xaxes(range=[0, xmax], title_text=xtitle, title_font=dict(size=12, color=TEXT_2))
+    fig.update_yaxes(autorange="reversed", showgrid=False)
+    fig.update_layout(barmode="group", bargap=0.35, bargroupgap=0.08)
+    style(fig, 70 + 52 * len(rows), title)
+    fig.update_layout(showlegend=True, margin=dict(t=64, r=40),
+                      legend=dict(orientation="h", y=1.02, yanchor="bottom", x=0, font=dict(color=TEXT_2)))
+    return fig
+
+
+def _load_json(path: str):
+    p = Path(path)
+    return json.loads(p.read_text()) if p.is_file() else None
+
+
+def tab_reliability(clips: list | None, is_sample: bool):
+    """Would the same person get the same score again?"""
+    st.markdown("#### Three recordings in a row")
+    if clips is None:
+        st.markdown(f"<p class='rp-explain'>Choose “{MODES[1]}” in the Record tab to score three "
+                    "clips and see how far they differ.</p>", unsafe_allow_html=True)
+    else:
+        if is_sample:
+            st.caption("Showing three computer-generated clips, which are far more alike than "
+                       "three real recordings would be.")
+        rows = [{"clip": f"Clip {i + 1}", "18 features": c["score"][0], "5 features": c["score_small"][0]}
+                for i, c in enumerate(clips) if c is not None and c["score"] and c["score_small"]]
+        if len(rows) == 3:
+            t = pd.DataFrame(rows).set_index("clip")
+            t = pd.concat([t, pd.DataFrame({"Average": t.mean(), "SD": t.std(),
+                                            "Highest minus lowest": t.max() - t.min()}).T])
+            t = t.round(3).rename_axis("").reset_index()
+            st.dataframe(t, hide_index=True, width="stretch")
+        else:
+            st.markdown(f"<p class='rp-explain'>{len(rows)} of 3 clips can be scored. Fix the others "
+                        "in the Record tab.</p>", unsafe_allow_html=True)
+
+    st.markdown("#### Repeat-recording study")
+    retest = _load_json("results/step5_retest.json")
+    if retest is None:
+        st.markdown("<div class='rp-card'><h4>Not recorded yet</h4><p>This study needs one person's "
+                    "repeated recordings, under the same and under varied conditions. Until they exist "
+                    "there is no result to show here, and none has been estimated.</p></div>",
+                    unsafe_allow_html=True)
+    else:
+        rows = []
+        for key, name in (("same", "Same conditions"), ("varied", "Varied conditions")):
+            for m, x in retest.get(key, {}).get("models", {}).items():
+                for k, lab in (("single", "Single clips"), ("three_clip", "Three-clip averages")):
+                    v = x[k]
+                    rows.append({"recordings": name, "model": MODEL_LABELS[m], "scores": lab, "n": v["n"],
+                                 "mean": v["mean"], "SD": v["sd"], "lowest": v["min"], "highest": v["max"]})
+        st.dataframe(pd.DataFrame(rows).round(3), hide_index=True, width="stretch")
+        st.caption("One speaker, so this shows how repeatable the score is, not whether it is right.")
+
+    r6 = _load_json("results/step6_small_model.json")
+    st.markdown("#### Would a simpler model be steadier?")
+    if r6 is None:
+        st.caption("Results not found. Run step6_small_model.py to generate them.")
+        return
+    f, s = r6["full"], r6["small"]
+    st.caption("The 5-feature model uses only mean pitch, pitch SD, jitter, shimmer and "
+               "harmonics-to-noise ratio. The 18-feature model adds 13 MFCCs.")
+    conds = [("noise_30dB", "Noise, 30 dB"), ("noise_20dB", "Noise, 20 dB"), ("noise_10dB", "Noise, 10 dB"),
+             ("mp3_16k", "MP3, 16 kbps"), ("mp3_8k", "MP3, 8 kbps"), ("resample_4k", "Low bandwidth, 4 kHz")]
+    show(fig_pair([(lab, f["noise"][c]["mean_abs_change"], s["noise"][c]["mean_abs_change"])
+                   for c, lab in conds], "How far bad audio moves the score",
+                  "Average change in score (0-1 scale), speakers the model never heard", 0.5, ".2f"),
+         key="chart_small_noise")
+    fa, sa, fw, sw = f["accuracy"], s["accuracy"], f["within_clip"], s["within_clip"]
+    d = pd.DataFrame([
+        {"measure": "Balanced accuracy (0.50 = guessing)", "18 features": f"{fa['bal_mean']:.2f}", "5 features": f"{sa['bal_mean']:.2f}"},
+        {"measure": "Permutation p (below 0.05 = unlikely to be luck)", "18 features": f"{fa['p_bal']:.2f}", "5 features": f"{sa['p_bal']:.2f}"},
+        {"measure": "Labels flipped by 10 dB noise", "18 features": f"{f['noise']['noise_10dB']['pct_flipped']:.0f}%", "5 features": f"{s['noise']['noise_10dB']['pct_flipped']:.0f}%"},
+        {"measure": "Spread (SD) between three parts of one clip", "18 features": f"{fw['typical_sd']:.3f}", "5 features": f"{sw['typical_sd']:.3f}"},
+        {"measure": "That spread, relative to differences between speakers", "18 features": f"{fw['sd_relative_to_between']:.2f}", "5 features": f"{sw['sd_relative_to_between']:.2f}"}])
+    st.dataframe(d, hide_index=True, width="stretch")
+    lower = sa["bal_mean"] < fa["bal_mean"]
+    steadier = s["noise"]["noise_10dB"]["mean_abs_change"] < f["noise"]["noise_10dB"]["mean_abs_change"]
+    rel = sw["sd_relative_to_between"] - fw["sd_relative_to_between"]
+    msg = (f"The smaller model's score {'moves less' if steadier else 'does not move less'} when the audio is "
+           f"damaged, and its balanced accuracy is {'lower' if lower else 'not lower'} ({sa['bal_mean']:.2f} vs "
+           f"{fa['bal_mean']:.2f}). Neither model is distinguishable from guessing. " if min(sa["p_bal"], fa["p_bal"]) > 0.05 else "")
+    msg += ("Compared with how much people differ from each other, its repeat spread is "
+            + ("about the same" if abs(rel) < 0.05 else "smaller" if rel < 0 else "larger")
+            + (", so most of its steadiness comes from giving everyone similar scores." if abs(rel) < 0.05 else "."))
+    st.markdown(f"<p class='rp-explain'>{msg}</p>", unsafe_allow_html=True)
+    st.caption(f"The spread between parts of one clip comes from {fw['n_speakers']} dataset clips with at least "
+               "3 s of voice, cut in three. The parts share one breath, room and phone, so real repeat "
+               "recordings should differ more.")
+
+    q = _load_json("results/quality_dataset.json")
+    if q:
+        st.markdown("#### How strict is the quality check?")
+        n, k = q["n"], q["fail_any"]
+        st.markdown(f"<p class='rp-explain'>It would reject {k['healthy']} of the {n['healthy']} healthy and "
+                    f"{k['parkinsons']} of the {n['parkinsons']} Parkinson's clips the models were trained on. "
+                    f"Uneven loudness accounts for {q['by_check']['uneven']['healthy']} healthy and "
+                    f"{q['by_check']['uneven']['parkinsons']} Parkinson's clips, so a check like this could "
+                    "turn away one group more often than the other.</p>", unsafe_allow_html=True)
+        st.dataframe(pd.DataFrame([{"check": PROBLEM_NAMES[c], "healthy clips failing": v["healthy"],
+                                    "Parkinson's clips failing": v["parkinsons"]}
+                                   for c, v in q["by_check"].items()]), hide_index=True, width="stretch")
+
+
 def tab_noise(wav: bytes, base: dict, model_name: str):
     st.markdown("#### Same voice, worse recording")
     st.caption("Nothing about the voice changes here, only the recording quality. If the "
@@ -1290,6 +1382,10 @@ def tab_noise(wav: bytes, base: dict, model_name: str):
     with st.spinner("Re-measuring the degraded audio…"):
         after = analyse(wav, kind, level, model_name)
 
+    if not after["ok"]:
+        why = ", ".join(PROBLEM_NAMES[c].lower() for c, _, _ in after["problems"])
+        st.caption(f"The Record tab would reject this degraded clip ({why}). It is scored here "
+                   "only to show what bad audio does.")
     # --- before / after scores ------------------------------------------------
     b, a = base["score"], after["score"]
     cols = st.columns(3)
@@ -1351,17 +1447,6 @@ def tab_noise(wav: bytes, base: dict, model_name: str):
     st.caption("In our robustness test on held-out speakers, background noise pushed almost "
                "everyone (healthy or not) towards the Parkinson's side, and heavy compression "
                "pushed almost everyone towards the healthy side.")
-
-
-
-
-# ---------------------------------------------------------------------------
-# Main
-# ---------------------------------------------------------------------------
-
-
-
-
 
 
 if __name__ == "__main__":

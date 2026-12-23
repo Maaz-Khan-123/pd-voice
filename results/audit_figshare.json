@@ -1,0 +1,315 @@
+{
+  "title": "figshare held vowels",
+  "date": "2026-12-23",
+  "positive": "PD",
+  "negative": "HC",
+  "feature_kind": "vowel",
+  "feature_description": "18 voice features from a held vowel",
+  "n_permutations": 1000,
+  "n_repeats": 20,
+  "n_unmeasured": 0,
+  "notes": [],
+  "subsets": [
+    {
+      "name": "All speakers",
+      "n_recordings": 81,
+      "n_neg": 41,
+      "n_pos": 40,
+      "warnings": [
+        "With 81 speakers, chance alone can move an accuracy by about 11 percentage points either way."
+      ],
+      "models": [
+        {
+          "model": "Voice only",
+          "n_features": 18,
+          "bal_mean": 0.6051388888888889,
+          "bal_sd": 0.10343735430410089,
+          "bal_p5": 0.4375,
+          "bal_p95": 0.7638888888888888,
+          "acc_mean": 0.6055882352941176,
+          "acc_sd": 0.10345601300213332,
+          "folds_used": 100,
+          "split_acc": 0.5679012345679012,
+          "split_bal": 0.5676829268292682,
+          "p_acc": 0.19080919080919082,
+          "p_bal": 0.18181818181818182,
+          "null_bal_mean": 0.5008786585365853
+        },
+        {
+          "model": "Recording properties only",
+          "n_features": 5,
+          "bal_mean": 0.6907638888888888,
+          "bal_sd": 0.0944569793560755,
+          "bal_p5": 0.5,
+          "bal_p95": 0.875,
+          "acc_mean": 0.6921691176470588,
+          "acc_sd": 0.09380672303606338,
+          "folds_used": 100,
+          "split_acc": 0.7160493827160493,
+          "split_bal": 0.7146341463414634,
+          "p_acc": 0.001998001998001998,
+          "p_bal": 0.001998001998001998,
+          "null_bal_mean": 0.5023469512195122
+        },
+        {
+          "model": "Age and sex only",
+          "n_features": 2,
+          "bal_mean": 0.8171527777777777,
+          "bal_sd": 0.08875888387982689,
+          "bal_p5": 0.684375,
+          "bal_p95": 0.9375,
+          "acc_mean": 0.817389705882353,
+          "acc_sd": 0.08861751619199255,
+          "folds_used": 100,
+          "split_acc": 0.8148148148148148,
+          "split_bal": 0.8146341463414635,
+          "p_acc": 0.000999000999000999,
+          "p_bal": 0.000999000999000999,
+          "null_bal_mean": 0.4979829268292683
+        },
+        {
+          "model": "Voice + recording",
+          "n_features": 23,
+          "bal_mean": 0.6540277777777779,
+          "bal_sd": 0.10963595413125937,
+          "bal_p5": 0.4375,
+          "bal_p95": 0.8125,
+          "acc_mean": 0.6545220588235293,
+          "acc_sd": 0.10974182185126734,
+          "folds_used": 100,
+          "split_acc": 0.691358024691358,
+          "split_bal": 0.6908536585365854,
+          "p_acc": 0.002997002997002997,
+          "p_bal": 0.002997002997002997,
+          "null_bal_mean": 0.5001905487804879
+        },
+        {
+          "model": "Age and sex + voice",
+          "n_features": 20,
+          "bal_mean": 0.7799305555555556,
+          "bal_sd": 0.09565550630959871,
+          "bal_p5": 0.625,
+          "bal_p95": 0.9375,
+          "acc_mean": 0.7797426470588235,
+          "acc_sd": 0.09560816392938469,
+          "folds_used": 100,
+          "split_acc": 0.7283950617283951,
+          "split_bal": 0.7286585365853658,
+          "p_acc": 0.000999000999000999,
+          "p_bal": 0.000999000999000999,
+          "null_bal_mean": 0.5002405487804878
+        },
+        {
+          "model": "Everything combined",
+          "n_features": 25,
+          "bal_mean": 0.7850694444444446,
+          "bal_sd": 0.10511317662258791,
+          "bal_p5": 0.5625,
+          "bal_p95": 0.9375,
+          "acc_mean": 0.7851838235294119,
+          "acc_sd": 0.10516923742852552,
+          "folds_used": 100,
+          "split_acc": 0.7160493827160493,
+          "split_bal": 0.7161585365853658,
+          "p_acc": 0.000999000999000999,
+          "p_bal": 0.000999000999000999,
+          "null_bal_mean": 0.49942743902439024
+        }
+      ],
+      "age": {
+        "median_neg": 45.0,
+        "median_pos": 67.89500000000001,
+        "p": 1.7469826409689797e-08
+      },
+      "comparisons": [
+        {
+          "model": "Voice only",
+          "versus": "Recording properties only",
+          "mean_difference": -0.085625,
+          "repeats_better": 1,
+          "repeats": 20
+        },
+        {
+          "model": "Voice + recording",
+          "versus": "Recording properties only",
+          "mean_difference": -0.03673611111111111,
+          "repeats_better": 5,
+          "repeats": 20
+        },
+        {
+          "model": "Voice only",
+          "versus": "Age and sex only",
+          "mean_difference": -0.2120138888888889,
+          "repeats_better": 0,
+          "repeats": 20
+        },
+        {
+          "model": "Age and sex + voice",
+          "versus": "Age and sex only",
+          "mean_difference": -0.037222222222222226,
+          "repeats_better": 4,
+          "repeats": 20
+        }
+      ],
+      "demo_model": "Age and sex only",
+      "findings": [
+        "The voice model is not distinguishable from guessing (0.61, p = 0.182).",
+        "Recording properties alone predict the label (0.69, p = 0.002), as well as or better than the voice. The two groups were probably recorded differently, and a model could learn that instead of the voice.",
+        "Age and sex alone predict the label (0.82, p = 0.001), without hearing anyone. The groups are not comparable.",
+        "Adding the voice to age and sex did not clearly help (-0.04, better in 4 of 20 repeats)."
+      ]
+    },
+    {
+      "name": "Age-matched, 55-80 years",
+      "n_recordings": 45,
+      "n_neg": 11,
+      "n_pos": 34,
+      "warnings": [
+        "Small groups: 11 speakers in the smaller group. A few different volunteers could change the answer.",
+        "With 45 speakers, chance alone can move an accuracy by about 15 percentage points either way.",
+        "Unequal groups (11 HC, 34 PD). Read balanced accuracy, not accuracy: always guessing the larger group already scores 76%."
+      ],
+      "models": [
+        {
+          "model": "Voice only",
+          "n_features": 18,
+          "bal_mean": 0.4923809523809524,
+          "bal_sd": 0.18425495005919162,
+          "bal_p5": 0.21428571428571427,
+          "bal_p95": 0.788095238095238,
+          "acc_mean": 0.58,
+          "acc_sd": 0.1575898724577013,
+          "folds_used": 100,
+          "split_acc": 0.5111111111111111,
+          "split_bal": 0.4612299465240642,
+          "p_acc": 0.8031968031968032,
+          "p_bal": 0.6203796203796204,
+          "null_bal_mean": 0.49608155080213906
+        },
+        {
+          "model": "Recording properties only",
+          "n_features": 5,
+          "bal_mean": 0.7654761904761906,
+          "bal_sd": 0.1337843138427876,
+          "bal_p5": 0.5357142857142857,
+          "bal_p95": 0.9285714285714286,
+          "acc_mean": 0.7199999999999999,
+          "acc_sd": 0.15029189705698592,
+          "folds_used": 100,
+          "split_acc": 0.6666666666666666,
+          "split_bal": 0.7179144385026739,
+          "p_acc": 0.0999000999000999,
+          "p_bal": 0.017982017982017984,
+          "null_bal_mean": 0.5020120320855616
+        },
+        {
+          "model": "Age and sex only",
+          "n_features": 2,
+          "bal_mean": 0.38988095238095233,
+          "bal_sd": 0.1678982978930226,
+          "bal_p5": 0.14285714285714285,
+          "bal_p95": 0.6785714285714286,
+          "acc_mean": 0.45333333333333337,
+          "acc_sd": 0.16153583862565554,
+          "folds_used": 100,
+          "split_acc": 0.4222222222222222,
+          "split_bal": 0.34090909090909094,
+          "p_acc": 0.8441558441558441,
+          "p_bal": 0.9050949050949051,
+          "null_bal_mean": 0.5017446524064171
+        },
+        {
+          "model": "Voice + recording",
+          "n_features": 23,
+          "bal_mean": 0.5629761904761905,
+          "bal_sd": 0.1852045431114357,
+          "bal_p5": 0.33095238095238094,
+          "bal_p95": 0.8607142857142855,
+          "acc_mean": 0.6488888888888888,
+          "acc_sd": 0.15048891514077342,
+          "folds_used": 100,
+          "split_acc": 0.5777777777777777,
+          "split_bal": 0.536096256684492,
+          "p_acc": 0.5944055944055944,
+          "p_bal": 0.3246753246753247,
+          "null_bal_mean": 0.4981082887700535
+        },
+        {
+          "model": "Age and sex + voice",
+          "n_features": 20,
+          "bal_mean": 0.5126190476190476,
+          "bal_sd": 0.1800795049913061,
+          "bal_p5": 0.2839285714285714,
+          "bal_p95": 0.8345238095238093,
+          "acc_mean": 0.6111111111111112,
+          "acc_sd": 0.1519421592353038,
+          "folds_used": 100,
+          "split_acc": 0.6,
+          "split_bal": 0.5200534759358288,
+          "p_acc": 0.48951048951048953,
+          "p_bal": 0.42957042957042957,
+          "null_bal_mean": 0.49769251336898396
+        },
+        {
+          "model": "Everything combined",
+          "n_features": 25,
+          "bal_mean": 0.5636904761904763,
+          "bal_sd": 0.1929039846112868,
+          "bal_p5": 0.2857142857142857,
+          "bal_p95": 0.9285714285714286,
+          "acc_mean": 0.6533333333333333,
+          "acc_sd": 0.15418443341068136,
+          "folds_used": 100,
+          "split_acc": 0.6444444444444445,
+          "split_bal": 0.6109625668449198,
+          "p_acc": 0.3036963036963037,
+          "p_bal": 0.12087912087912088,
+          "null_bal_mean": 0.4990213903743316
+        }
+      ],
+      "age": {
+        "median_neg": 68.0,
+        "median_pos": 67.89500000000001,
+        "p": 0.534805837992465
+      },
+      "comparisons": [
+        {
+          "model": "Voice only",
+          "versus": "Recording properties only",
+          "mean_difference": -0.27309523809523806,
+          "repeats_better": 0,
+          "repeats": 20
+        },
+        {
+          "model": "Voice + recording",
+          "versus": "Recording properties only",
+          "mean_difference": -0.20249999999999996,
+          "repeats_better": 0,
+          "repeats": 20
+        },
+        {
+          "model": "Voice only",
+          "versus": "Age and sex only",
+          "mean_difference": 0.1025,
+          "repeats_better": 17,
+          "repeats": 20
+        },
+        {
+          "model": "Age and sex + voice",
+          "versus": "Age and sex only",
+          "mean_difference": 0.12273809523809524,
+          "repeats_better": 18,
+          "repeats": 20
+        }
+      ],
+      "demo_model": "Age and sex only",
+      "findings": [
+        "The voice model is not distinguishable from guessing (0.49, p = 0.620).",
+        "Recording properties alone predict the label (0.77, p = 0.018), as well as or better than the voice. The two groups were probably recorded differently, and a model could learn that instead of the voice.",
+        "Age and sex alone do not clearly predict the label (0.39, p = 0.905).",
+        "Adding the voice to age and sex scored higher (in 18 of 20 repeats), but the result (0.51, p = 0.430) is still not distinguishable from guessing."
+      ]
+    }
+  ],
+  "verdict": "Not trustworthy: the voice model does no better than guessing on this dataset."
+}
